@@ -1,5 +1,6 @@
-create table public.hosts (user_id uuid primary key references auth.users(id));
-create table public.codes (
+-- Safe to run more than once: every statement is idempotent.
+create table if not exists public.hosts (user_id uuid primary key references auth.users(id));
+create table if not exists public.codes (
   code text primary key default 'LLH-' || upper(substr(replace(gen_random_uuid()::text || gen_random_uuid()::text,'-',''),1,16)),
   amount int not null default 5000,
   status text not null default 'unused' check (status in ('unused','claimed','paid')),
@@ -10,16 +11,22 @@ alter table public.codes add column if not exists paid_at timestamptz;
 alter table public.hosts enable row level security;
 alter table public.codes enable row level security;
 
-create function public.is_host() returns boolean language sql security definer set search_path='' as
+create or replace function public.is_host() returns boolean language sql security definer set search_path='' as
 $$ select exists(select 1 from public.hosts where user_id = auth.uid()) $$;
 
+revoke execute on function public.is_host() from public, anon;
+grant execute on function public.is_host() to authenticated;
+
+drop policy if exists host_read on public.codes;
 create policy host_read on public.codes for select to authenticated using (public.is_host());
+drop policy if exists host_add on public.codes;
 create policy host_add on public.codes for insert to authenticated with check (public.is_host());
+drop policy if exists host_edit on public.codes;
 create policy host_edit on public.codes for update to authenticated using (public.is_host()) with check (public.is_host());
 grant select, insert, update on public.codes to authenticated;
 
 -- Record when a host marked a code paid (and clear it if the status is moved away from paid).
-create function public.codes_set_paid_at() returns trigger language plpgsql set search_path='' as $$
+create or replace function public.codes_set_paid_at() returns trigger language plpgsql set search_path='' as $$
 begin
   if new.status = 'paid' and old.status is distinct from 'paid' then
     new.paid_at := now();
@@ -34,7 +41,7 @@ create trigger codes_set_paid_at before insert or update on public.codes
 
 -- Per-client rate limiting for the public functions. No role can read or write
 -- this table directly; it is only touched by the security definer helpers below.
-create table public.rpc_throttle (
+create table if not exists public.rpc_throttle (
   bucket text not null,
   client_key text not null,
   window_start timestamptz not null,
@@ -44,10 +51,10 @@ create table public.rpc_throttle (
 alter table public.rpc_throttle enable row level security;
 revoke all on public.rpc_throttle from anon, authenticated;
 
-create function public.client_key() returns text language sql stable security definer set search_path='' as
+create or replace function public.client_key() returns text language sql stable security definer set search_path='' as
 $$ select md5(coalesce(nullif(btrim(split_part(coalesce(current_setting('request.headers', true), '{}')::jsonb ->> 'x-forwarded-for', ',', 1)), ''), 'unknown')) $$;
 
-create function public.allow_attempt(p_bucket text, p_max int, p_window interval)
+create or replace function public.allow_attempt(p_bucket text, p_max int, p_window interval)
 returns boolean language plpgsql security definer set search_path='' as $$
 declare
   v_start timestamptz := date_bin(p_window, now(), '2000-01-01 00:00:00+00'::timestamptz);
@@ -66,8 +73,7 @@ revoke execute on function public.client_key() from public, anon, authenticated;
 revoke execute on function public.allow_attempt(text, int, interval) from public, anon, authenticated;
 
 -- Recipients can only use these two functions, never read the table.
-drop function if exists public.check_code(text);
-create function public.check_code(p_code text) returns jsonb language plpgsql security definer set search_path='' as $$
+create or replace function public.check_code(p_code text) returns jsonb language plpgsql security definer set search_path='' as $$
 declare v_amount int;
 begin
   if not public.allow_attempt('check_code', 30, interval '15 minutes') then
@@ -81,7 +87,7 @@ begin
   return jsonb_build_object('ok', false, 'reason', 'invalid');
 end $$;
 
-create function public.claim_gift(p_code text, p_bank text, p_account text, p_name text)
+create or replace function public.claim_gift(p_code text, p_bank text, p_account text, p_name text)
 returns boolean language plpgsql security definer set search_path='' as $$
 begin
   if not public.allow_attempt('claim_gift', 10, interval '15 minutes') then return false; end if;
