@@ -87,18 +87,24 @@ begin
   return jsonb_build_object('ok', false, 'reason', 'invalid');
 end $$;
 
-create or replace function public.claim_gift(p_code text, p_bank text, p_account text, p_name text)
-returns boolean language plpgsql security definer set search_path='' as $$
+-- Returns 'ok', 'invalid' (bad details or unknown code), 'used' (code already claimed) or 'throttled'.
+drop function if exists public.claim_gift(text, text, text, text);
+create function public.claim_gift(p_code text, p_bank text, p_account text, p_name text)
+returns text language plpgsql security definer set search_path='' as $$
+declare v_code text;
 begin
-  if not public.allow_attempt('claim_gift', 10, interval '15 minutes') then return false; end if;
-  if p_code is null or p_bank is null or p_account is null or p_name is null then
-    return false;
+  if not public.allow_attempt('claim_gift', 10, interval '15 minutes') then return 'throttled'; end if;
+  if p_code is null or p_bank is null or p_account is null or p_name is null
+     or p_account !~ '^[0-9]{10}$' or length(trim(p_bank)) not between 2 and 60
+     or length(trim(p_name)) not between 2 and 80 then
+    return 'invalid';
   end if;
-  if p_account !~ '^[0-9]{10}$' or length(trim(p_bank)) not between 2 and 60
-     or length(trim(p_name)) not between 2 and 80 then return false; end if;
+  v_code := upper(trim(p_code));
   update public.codes set status='claimed', bank=trim(p_bank), account=p_account,
     account_name=trim(p_name), claimed_at=now()
-  where code = upper(trim(p_code)) and status='unused';
-  return found;
+  where code = v_code and status='unused';
+  if found then return 'ok'; end if;
+  if exists (select 1 from public.codes where code = v_code) then return 'used'; end if;
+  return 'invalid';
 end $$;
 grant execute on function public.check_code(text), public.claim_gift(text,text,text,text) to anon;
