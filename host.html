@@ -46,8 +46,19 @@ small{display:block}
 const $=id=>document.getElementById(id);
 const money=a=>"₦"+a.reduce((t,r)=>t+r.amount,0).toLocaleString();
 function btn(text,fn){const b=document.createElement("button");b.textContent=text;b.onclick=fn;return b}
+const PAGE=1000;
+async function fetchAllCodes(){
+let all=[],from=0;
+for(;;){
+const{data,error}=await db.from("codes").select("*").order("created_at",{ascending:false}).order("code",{ascending:false}).range(from,from+PAGE-1);
+if(error)return{error};
+all=all.concat(data);
+if(data.length<PAGE)return{data:all};
+from+=PAGE;
+}
+}
 async function draw(){
-const{data,error}=await db.from("codes").select("*").order("created_at",{ascending:false});
+const{data,error}=await fetchAllCodes();
 if(error){alert(error.message);return}
 $("n").textContent=data.length;
 $("due").textContent=money(data.filter(r=>r.status==="claimed"));
