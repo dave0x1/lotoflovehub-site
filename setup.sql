@@ -4,8 +4,9 @@ create table public.codes (
   amount int not null default 5000,
   status text not null default 'unused' check (status in ('unused','claimed','paid')),
   bank text, account text, account_name text,
-  created_at timestamptz not null default now(), claimed_at timestamptz
+  created_at timestamptz not null default now(), claimed_at timestamptz, paid_at timestamptz
 );
+alter table public.codes add column if not exists paid_at timestamptz;
 alter table public.hosts enable row level security;
 alter table public.codes enable row level security;
 
@@ -16,6 +17,20 @@ create policy host_read on public.codes for select to authenticated using (publi
 create policy host_add on public.codes for insert to authenticated with check (public.is_host());
 create policy host_edit on public.codes for update to authenticated using (public.is_host()) with check (public.is_host());
 grant select, insert, update on public.codes to authenticated;
+
+-- Record when a host marked a code paid (and clear it if the status is moved away from paid).
+create function public.codes_set_paid_at() returns trigger language plpgsql set search_path='' as $$
+begin
+  if new.status = 'paid' and old.status is distinct from 'paid' then
+    new.paid_at := now();
+  elsif new.status <> 'paid' then
+    new.paid_at := null;
+  end if;
+  return new;
+end $$;
+drop trigger if exists codes_set_paid_at on public.codes;
+create trigger codes_set_paid_at before insert or update on public.codes
+  for each row execute function public.codes_set_paid_at();
 
 -- Per-client rate limiting for the public functions. No role can read or write
 -- this table directly; it is only touched by the security definer helpers below.

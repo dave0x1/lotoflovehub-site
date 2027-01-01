@@ -16,6 +16,8 @@ h1{font-size:1.6rem;margin:0;color:#2f7d57}
 .card b{display:block;font-size:1.25rem}
 button{font:inherit;font-weight:700;border:0;border-radius:.6rem;padding:.7rem 1rem;background:linear-gradient(90deg,#ffde59,#ff914d);color:#14261f;cursor:pointer}
 #new{width:100%;margin-bottom:1rem}
+.top{display:flex;justify-content:space-between;align-items:center;gap:.5rem}
+#out{background:#fff;color:#14402c;border:1px solid #2f7d57;padding:.45rem .8rem}
 li{list-style:none;display:flex;justify-content:space-between;align-items:center;gap:.5rem;margin-bottom:.5rem}
 ul{padding:0}
 small{display:block}
@@ -23,7 +25,10 @@ small{display:block}
 </head>
 <body>
 <main>
+<div class="top">
 <h1>LotOfLoveHub host</h1>
+<button id="out" type="button" hidden>Log out</button>
+</div>
 <form id="login" class="card"><input id="email" type="email" placeholder="Email" required> <input id="pw" type="password" placeholder="Password" required> <button>Log in</button><p id="err" role="alert"></p></form>
 <div id="app" hidden>
 <div class="stats">
@@ -50,16 +55,19 @@ $("paid").textContent=money(data.filter(r=>r.status==="paid"));
 $("list").replaceChildren(...data.map(r=>{const li=document.createElement("li");li.className="card";
 const t=document.createElement("span"),c=document.createElement("strong"),d=document.createElement("small");
 c.textContent=r.code;
-d.textContent=r.status==="unused"?"Not claimed yet":[r.account_name,r.bank,r.account,r.status].join(" · ");
+d.textContent=r.status==="unused"?"Not claimed yet":[r.account_name,r.bank,r.account,r.status==="paid"&&r.paid_at?"paid "+new Date(r.paid_at).toLocaleString():r.status].join(" · ");
 t.append(c,d);li.append(t);
 if(r.status==="unused")li.append(btn("Copy link",()=>navigator.clipboard.writeText(new URL("index.html#"+r.code,location.href).href)));
 if(r.status==="claimed")li.append(btn("Mark paid",async()=>{if(!confirm("Have you sent the money?"))return;
 const{error}=await db.from("codes").update({status:"paid"}).eq("code",r.code);if(error)alert(error.message);draw()}));
 return li}))}
-function show(){$("login").hidden=true;$("app").hidden=false;draw()}
-$("login").onsubmit=async e=>{e.preventDefault();
+function show(){$("login").hidden=true;$("app").hidden=false;$("out").hidden=false;draw()}
+function hide(){$("app").hidden=true;$("out").hidden=true;$("login").hidden=false;$("pw").value="";$("err").textContent="";$("list").replaceChildren()}
+$("login").onsubmit=async e=>{e.preventDefault();$("err").textContent="";
 const{error}=await db.auth.signInWithPassword({email:$("email").value,password:$("pw").value});
-if(error)$("err").textContent=error.message;else show()};
+if(error)$("err").textContent=error.message;else{$("pw").value="";show()}};
+$("out").onclick=()=>db.auth.signOut();
+db.auth.onAuthStateChange(event=>{if(event==="SIGNED_OUT")hide()});
 $("new").onclick=async()=>{const{error}=await db.from("codes").insert({});if(error)alert(error.message);draw()};
 db.auth.getSession().then(({data})=>{if(data.session)show()});
 </script>
