@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>LotOfLoveHub host dashboard</title>
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}
+*{box-sizing:border-box}
+html{min-height:100%;background:linear-gradient(100deg,#f2f7f4,#b3e1b1) fixed}
+body{margin:0;color:#14402c;font-family:system-ui,sans-serif}
+main{max-width:30rem;margin:auto;padding:1.5rem 1rem}
+h1{font-size:1.6rem;margin:0;color:#2f7d57}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:.5rem;margin:1rem 0}
+.card{background:#fff;border-radius:.8rem;padding:.8rem}
+.card b{display:block;font-size:1.25rem}
+button{font:inherit;font-weight:700;border:0;border-radius:.6rem;padding:.7rem 1rem;background:linear-gradient(90deg,#ffde59,#ff914d);color:#14261f;cursor:pointer}
+#new{width:100%;margin-bottom:1rem}
+li{list-style:none;display:flex;justify-content:space-between;align-items:center;gap:.5rem;margin-bottom:.5rem}
+ul{padding:0}
+small{display:block}
+</style>
+</head>
+<body>
+<main>
+<h1>LotOfLoveHub host</h1>
+<form id="login" class="card"><input id="email" type="email" placeholder="Email" required> <input id="pw" type="password" placeholder="Password" required> <button>Log in</button><p id="err" role="alert"></p></form>
+<div id="app" hidden>
+<div class="stats">
+<div class="card">Codes<b id="n"></b></div>
+<div class="card">To pay<b id="due"></b></div>
+<div class="card">Paid<b id="paid"></b></div>
+</div>
+<button id="new">Create ₦5,000 code</button>
+<ul id="list"></ul>
+</div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const money=a=>"₦"+a.reduce((t,r)=>t+r.amount,0).toLocaleString();
+function btn(text,fn){const b=document.createElement("button");b.textContent=text;b.onclick=fn;return b}
+async function draw(){
+const{data,error}=await db.from("codes").select("*").order("created_at",{ascending:false});
+if(error){alert(error.message);return}
+$("n").textContent=data.length;
+$("due").textContent=money(data.filter(r=>r.status==="claimed"));
+$("paid").textContent=money(data.filter(r=>r.status==="paid"));
+$("list").replaceChildren(...data.map(r=>{const li=document.createElement("li");li.className="card";
+const t=document.createElement("span"),c=document.createElement("strong"),d=document.createElement("small");
+c.textContent=r.code;
+d.textContent=r.status==="unused"?"Not claimed yet":[r.account_name,r.bank,r.account,r.status].join(" · ");
+t.append(c,d);li.append(t);
+if(r.status==="unused")li.append(btn("Copy link",()=>navigator.clipboard.writeText(new URL("index.html#"+r.code,location.href).href)));
+if(r.status==="claimed")li.append(btn("Mark paid",async()=>{if(!confirm("Have you sent the money?"))return;
+const{error}=await db.from("codes").update({status:"paid"}).eq("code",r.code);if(error)alert(error.message);draw()}));
+return li}))}
+function show(){$("login").hidden=true;$("app").hidden=false;draw()}
+$("login").onsubmit=async e=>{e.preventDefault();
+const{error}=await db.auth.signInWithPassword({email:$("email").value,password:$("pw").value});
+if(error)$("err").textContent=error.message;else show()};
+$("new").onclick=async()=>{const{error}=await db.from("codes").insert({});if(error)alert(error.message);draw()};
+db.auth.getSession().then(({data})=>{if(data.session)show()});
+</script>
+</body>
+</html>
