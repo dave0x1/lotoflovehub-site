@@ -9,7 +9,7 @@ SETUP
    select * from public.hosts;
    If it returns 0 rows, the email did not match the user from step 3.
 6. Copy the project URL and public key into config.js.
-7. Upload index.html, host.html and config.js together to your host (e.g. Netlify).
+7. Upload index.html, host.html, config.js and hero.png together to your host (e.g. Netlify).
 8. Open yoursite/host.html, log in, create a code, then claim it on another phone.
 
 Test with fake account details first. Each code works once.
