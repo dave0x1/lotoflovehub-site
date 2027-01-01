@@ -53,8 +53,8 @@ $("code").value=location.hash.slice(1).toUpperCase();
 $("f1").onsubmit=async e=>{e.preventDefault();$("err").textContent="";
 const{data,error}=await db.rpc("check_code",{p_code:$("code").value});
 if(error){$("err").textContent="Network problem. Please try again.";return}
-if(!data){$("err").textContent="That code is invalid or already used.";return}
-$("won").textContent="You won ₦"+data.toLocaleString();$("f1").hidden=true;$("f2").hidden=false};
+if(!data||!data.ok){$("err").textContent=data&&data.reason==="throttled"?"Too many attempts. Please wait a few minutes and try again.":"That code is invalid or already used.";return}
+$("won").textContent="You won ₦"+data.amount.toLocaleString();$("f1").hidden=true;$("f2").hidden=false};
 $("f2").onsubmit=async e=>{e.preventDefault();const b=e.submitter;b.disabled=true;
 const{data,error}=await db.rpc("claim_gift",{p_code:$("code").value,p_bank:$("bank").value,p_account:$("acct").value,p_name:$("name").value});
 b.disabled=false;

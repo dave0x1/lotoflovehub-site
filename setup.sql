@@ -1,6 +1,6 @@
 create table public.hosts (user_id uuid primary key references auth.users(id));
 create table public.codes (
-  code text primary key default 'LLH-' || upper(substr(replace(gen_random_uuid()::text,'-',''),1,10)),
+  code text primary key default 'LLH-' || upper(substr(replace(gen_random_uuid()::text || gen_random_uuid()::text,'-',''),1,16)),
   amount int not null default 5000,
   status text not null default 'unused' check (status in ('unused','claimed','paid')),
   bank text, account text, account_name text,
@@ -17,13 +17,59 @@ create policy host_add on public.codes for insert to authenticated with check (p
 create policy host_edit on public.codes for update to authenticated using (public.is_host()) with check (public.is_host());
 grant select, insert, update on public.codes to authenticated;
 
+-- Per-client rate limiting for the public functions. No role can read or write
+-- this table directly; it is only touched by the security definer helpers below.
+create table public.rpc_throttle (
+  bucket text not null,
+  client_key text not null,
+  window_start timestamptz not null,
+  hits int not null,
+  primary key (bucket, client_key, window_start)
+);
+alter table public.rpc_throttle enable row level security;
+revoke all on public.rpc_throttle from anon, authenticated;
+
+create function public.client_key() returns text language sql stable security definer set search_path='' as
+$$ select md5(coalesce(nullif(btrim(split_part(coalesce(current_setting('request.headers', true), '{}')::jsonb ->> 'x-forwarded-for', ',', 1)), ''), 'unknown')) $$;
+
+create function public.allow_attempt(p_bucket text, p_max int, p_window interval)
+returns boolean language plpgsql security definer set search_path='' as $$
+declare
+  v_start timestamptz := date_bin(p_window, now(), '2000-01-01 00:00:00+00'::timestamptz);
+  v_hits int;
+begin
+  delete from public.rpc_throttle where window_start < v_start - interval '1 day';
+  insert into public.rpc_throttle (bucket, client_key, window_start, hits)
+  values (p_bucket, public.client_key(), v_start, 1)
+  on conflict (bucket, client_key, window_start)
+  do update set hits = public.rpc_throttle.hits + 1
+  returning hits into v_hits;
+  return v_hits <= p_max;
+end $$;
+
+revoke execute on function public.client_key() from public, anon, authenticated;
+revoke execute on function public.allow_attempt(text, int, interval) from public, anon, authenticated;
+
 -- Recipients can only use these two functions, never read the table.
-create function public.check_code(p_code text) returns int language sql security definer set search_path='' as
-$$ select amount from public.codes where code = upper(trim(p_code)) and status='unused' $$;
+drop function if exists public.check_code(text);
+create function public.check_code(p_code text) returns jsonb language plpgsql security definer set search_path='' as $$
+declare v_amount int;
+begin
+  if not public.allow_attempt('check_code', 30, interval '15 minutes') then
+    return jsonb_build_object('ok', false, 'reason', 'throttled');
+  end if;
+  select amount into v_amount from public.codes
+   where code = upper(trim(coalesce(p_code, ''))) and status='unused';
+  if found then
+    return jsonb_build_object('ok', true, 'amount', v_amount);
+  end if;
+  return jsonb_build_object('ok', false, 'reason', 'invalid');
+end $$;
 
 create function public.claim_gift(p_code text, p_bank text, p_account text, p_name text)
 returns boolean language plpgsql security definer set search_path='' as $$
 begin
+  if not public.allow_attempt('claim_gift', 10, interval '15 minutes') then return false; end if;
   if p_code is null or p_bank is null or p_account is null or p_name is null then
     return false;
   end if;
