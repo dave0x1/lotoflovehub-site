@@ -24,6 +24,9 @@ $$ select amount from public.codes where code = upper(trim(p_code)) and status='
 create function public.claim_gift(p_code text, p_bank text, p_account text, p_name text)
 returns boolean language plpgsql security definer set search_path='' as $$
 begin
+  if p_code is null or p_bank is null or p_account is null or p_name is null then
+    return false;
+  end if;
   if p_account !~ '^[0-9]{10}$' or length(trim(p_bank)) not between 2 and 60
      or length(trim(p_name)) not between 2 and 80 then return false; end if;
   update public.codes set status='claimed', bank=trim(p_bank), account=p_account,
