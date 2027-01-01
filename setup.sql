@@ -23,7 +23,9 @@ drop policy if exists host_add on public.codes;
 create policy host_add on public.codes for insert to authenticated with check (public.is_host());
 drop policy if exists host_edit on public.codes;
 create policy host_edit on public.codes for update to authenticated using (public.is_host()) with check (public.is_host());
-grant select, insert, update on public.codes to authenticated;
+drop policy if exists host_delete on public.codes;
+create policy host_delete on public.codes for delete to authenticated using (public.is_host());
+grant select, insert, update, delete on public.codes to authenticated;
 
 -- Record when a host marked a code paid (and clear it if the status is moved away from paid).
 create or replace function public.codes_set_paid_at() returns trigger language plpgsql set search_path='' as $$

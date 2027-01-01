@@ -22,6 +22,8 @@ button:disabled{opacity:.6;cursor:default}
 #new{width:100%;margin-bottom:1rem}
 .top{display:flex;justify-content:space-between;align-items:center;gap:.5rem}
 #out{background:#fff;color:#14402c;border:1px solid #2f7d57;padding:.45rem .8rem}
+.acts{display:flex;gap:.4rem;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end}
+button.danger{background:#fff;color:#9b2c2c;border:1px solid #d9a0a0;padding:.7rem .8rem}
 li{list-style:none;display:flex;justify-content:space-between;align-items:center;gap:.5rem;margin-bottom:.5rem}
 ul{padding:0}
 small{display:block}
@@ -56,7 +58,7 @@ small{display:block}
 <script>
 const $=id=>document.getElementById(id);
 const money=a=>"₦"+a.reduce((t,r)=>t+r.amount,0).toLocaleString();
-function btn(text,fn){const b=document.createElement("button");b.textContent=text;b.onclick=fn;return b}
+function btn(text,fn,cls){const b=document.createElement("button");b.type="button";b.textContent=text;b.onclick=fn;if(cls)b.className=cls;return b}
 const PAGE=1000;
 async function fetchAllCodes(){
 let all=[],from=0;
@@ -79,10 +81,13 @@ const t=document.createElement("span"),c=document.createElement("strong"),d=docu
 c.textContent=r.code;
 d.textContent=r.status==="unused"?"Not claimed yet":[r.account_name,r.bank,r.account,r.status==="paid"&&r.paid_at?"paid "+new Date(r.paid_at).toLocaleString():r.status].join(" · ");
 t.append(c,d);li.append(t);
-if(r.status==="unused")li.append(btn("Copy link",()=>navigator.clipboard.writeText(new URL("index.html#"+r.code,location.href).href)));
-if(r.status==="claimed")li.append(btn("Mark paid",async()=>{if(!confirm("Have you sent the money?"))return;
+const acts=document.createElement("span");acts.className="acts";
+if(r.status==="unused")acts.append(btn("Copy link",()=>navigator.clipboard.writeText(new URL("index.html#"+r.code,location.href).href)));
+if(r.status==="claimed")acts.append(btn("Mark paid",async()=>{if(!confirm("Have you sent the money?"))return;
 const{error}=await db.from("codes").update({status:"paid"}).eq("code",r.code);if(error)alert(error.message);draw()}));
-return li}))}
+acts.append(btn("Delete",async()=>{if(!confirm("Delete "+r.code+"? Its claim details will be erased and its link will stop working."))return;
+const{error}=await db.from("codes").delete().eq("code",r.code);if(error){alert(error.message);return}draw()},"danger"));
+li.append(acts);return li}))}
 function show(){$("login").hidden=true;$("app").hidden=false;$("out").hidden=false;draw()}
 function hide(){$("app").hidden=true;$("out").hidden=true;$("login").hidden=false;$("pw").value="";$("err").textContent="";$("list").replaceChildren()}
 $("login").onsubmit=async e=>{e.preventDefault();$("err").textContent="";
